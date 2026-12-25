@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f2">
+  <title>Wayfarer — Your world, one country at a time</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="world.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6.5h14M5 17.5h14"/></symbol>
+    <symbol id="plane-icon" viewBox="0 0 24 24"><path d="m21 3-6 18-4-8-8-4 18-6ZM11 13l5-5"/></symbol>
+    <symbol id="play-icon" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="pause-icon" viewBox="0 0 24 24"><path d="M6 5h4v14H6ZM14 5h4v14h-4Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  </defs></svg>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Wayfarer home"><span class="brand-icon"><svg><use href="#globe"/></svg></span>wayfarer<span class="brand-dot">.</span></a>
+    <span class="top-note">A little collection of everywhere you’ve been.</span>
+    <span class="local-badge"><span></span> No account needed</span>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">YOUR PERSONAL TRAVEL ATLAS</p><h1>Your travels.<br><em>All connected.</em></h1><p class="intro-copy">Every country has a story. Put yours on the map.</p></div>
+      <div class="stats" aria-label="Travel statistics">
+        <div><strong id="country-count">0</strong><span>countries & territories</span></div>
+        <span class="stat-divider"></span>
+        <div><strong id="continent-count">0</strong><span>continents explored</span></div>
+        <svg class="stats-globe" aria-hidden="true"><use href="#globe"/></svg>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="map-card" aria-label="Your travel map">
+        <div class="map-heading"><div><span class="live-dot"></span> YOUR WORLD AT A GLANCE</div><div class="view-controls"><button id="journey-view" aria-pressed="true">Journey view</button><button id="world-view" aria-pressed="false">World view</button></div></div>
+        <div class="map-wrap">
+          <svg id="world-map" viewBox="0 0 1000 570" role="group" aria-label="World map. Select countries using the country search or click the map.">
+            <defs><pattern id="grid" width="83.333" height="97.5" patternUnits="userSpaceOnUse"><path d="M83.333 0H0V97.5" fill="none" stroke="#d7dfd8" stroke-width=".6" stroke-dasharray="2 5"/></pattern></defs>
+            <rect width="1000" height="570" fill="url(#grid)"/>
+            <g id="countries"></g>
+            <g class="ocean-labels" aria-hidden="true"><text x="165" y="340">PACIFIC OCEAN</text><text x="430" y="310">ATLANTIC</text><text x="430" y="326">OCEAN</text><text x="725" y="383">INDIAN OCEAN</text></g>
+            <g id="routes" aria-hidden="true"></g><g id="pins" aria-hidden="true"></g>
+            <g id="aircraft" aria-hidden="true" style="display:none"></g>
+          </svg>
+          <div id="tooltip" class="tooltip" hidden></div>
+          <div class="map-legend"><span><i class="visited-key"></i> Visited</span><span><i class="route-key"></i> Your journey</span></div>
+          <span class="map-edition">THE WORLD IS WAITING</span>
+        </div>
+        <div class="player">
+          <button class="primary play-button" id="play" disabled><svg aria-hidden="true"><use href="#play-icon"/></svg><span>Play journey</span></button>
+          <div class="playback-info"><span id="playback-label" role="status">Your next adventure starts here</span><div class="progress-track" role="progressbar" aria-label="Journey playback" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div></div>
+          <label class="speed-label" for="speed">Speed<select id="speed"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select></label>
+        </div>
+      </section>
+      <aside class="journey-card" aria-labelledby="journey-title">
+        <div class="journey-heading"><div><p class="eyebrow">THE PLACES THAT STAY WITH YOU</p><h2 id="journey-title">My journey <span id="journey-count">0</span></h2></div><svg aria-hidden="true"><use href="#plane-icon"/></svg></div>
+        <form id="country-form"><label for="country-input">Where have you been?</label><div class="input-row"><input id="country-input" list="country-options" placeholder="Search a country…" autocomplete="off" required aria-describedby="form-feedback"><datalist id="country-options"></datalist><button class="add-button" type="submit" aria-label="Add country">+</button></div><p id="form-feedback" aria-live="polite">Add countries in the order you visited.</p></form>
+        <div id="empty-state" class="empty-state"><span class="empty-globe"><svg aria-hidden="true"><use href="#globe"/></svg></span><h3>Oh, the places you’ve been.</h3><p>Add your first country and watch<br>your story come together.</p><button id="sample" class="sample-button">Try a sample journey <svg aria-hidden="true"><use href="#arrow"/></svg></button></div>
+        <ol id="journey-list" aria-label="Countries in visit order"></ol>
+        <div id="list-actions" class="list-actions" hidden><span>Use the arrows to reorder your trip.</span><button id="clear" class="text-button">Clear all</button></div>
+        <div class="export-actions"><span>TAKE YOUR JOURNEY WITH YOU</span><button id="export-video" class="video-export" disabled>Export journey · Video</button><button id="cancel-video" hidden>Cancel video export</button><div><button id="export-png" disabled>Export map · PNG</button><button id="export-json" disabled>Save route · JSON</button></div><p id="export-status" role="status"></p></div>
+        <div class="journey-tip"><span class="tip-star" aria-hidden="true">✳</span><p>A place is more than a pin.<br><strong>It’s a little piece of your story.</strong></p></div>
+      </aside>
+    </div>
+    <div class="bottom-note"><span><span class="tiny-dot"></span> <span id="save-status">Your journey stays in this browser.</span></span><span>Less planning. More remembering.</span></div>
+  </main>
+  <footer><span>Made for the wonderfully well-travelled.</span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Map data: Natural Earth ↗</a></footer>
+  <div id="toast" class="toast" role="status" hidden><span id="toast-message"></span><button id="undo">Undo</button><button id="dismiss-toast" aria-label="Dismiss notification">×</button></div>
+</body>
+</html>
