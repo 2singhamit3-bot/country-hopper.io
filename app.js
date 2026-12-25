@@ -3,9 +3,13 @@
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'wayfarer.journey.v1';
+const TITLE_KEY = 'wayfarer.title.v1';
+let journeyTitle = '';
+try { journeyTitle = (localStorage.getItem(TITLE_KEY) || '').slice(0, 80); } catch {}
 const countryById = new Map(WORLD.map(country => [country.id, country]));
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let journey = [];
+let isExporting = false;
 let storageAvailable = true;
 let undoJourney = null;
 let frame = 0;
@@ -42,8 +46,9 @@ function updateStorageMessage() {
 
 for (const country of WORLD) {
   const option = document.createElement('option');
-  option.value = country.name;
-  $('country-options').append(option);
+  option.value = country.id;
+  option.textContent = country.name;
+  $('country-select').append(option);
   const shape = svgElement('path', {d: country.path, class: 'country', 'data-country': country.id});
   const title = svgElement('title');
   title.textContent = `${country.name} — click to add`;
@@ -66,7 +71,7 @@ function feedback(message, error = false) {
 }
 
 function addCountry(id) {
-  if (!countryById.has(id)) return;
+  if (isExporting || !countryById.has(id)) return;
   const country = countryById.get(id);
   if (journey.includes(id)) {
     feedback(`${country.name} is already in your journey.`, true);
@@ -76,6 +81,7 @@ function addCountry(id) {
   save();
   render();
   $('country-input').value = '';
+  filterCountries();
   feedback(`${country.name} added. Where did you go next?`);
 }
 
@@ -83,12 +89,46 @@ $('country-form').addEventListener('submit', event => {
   event.preventDefault();
   const query = $('country-input').value.trim().toLocaleLowerCase();
   const aliases = {usa: 'USA', 'united states': 'USA', us: 'USA', uk: 'GBR', britain: 'GBR', uae: 'ARE', 'south korea': 'KOR', 'north korea': 'PRK', czechia: 'CZE', 'vatican city': 'VAT'};
-  const match = WORLD.find(country => country.name.toLocaleLowerCase() === query) || countryById.get(aliases[query]);
+  const match = countryById.get($('country-select').value) || WORLD.find(country => country.name.toLocaleLowerCase() === query) || countryById.get(aliases[query]);
   if (!match) { feedback('Choose a country from the suggestions, then add it.', true); return; }
   addCountry(match.id);
   $('country-input').focus();
 });
-$('country-input').addEventListener('input', () => feedback('Add countries in the order you visited.'));
+function filterCountries() {
+  const query = $('country-input').value.trim().toLocaleLowerCase();
+  const matches = WORLD.filter(country => !journey.includes(country.id) && country.name.toLocaleLowerCase().includes(query));
+  const placeholder = document.createElement('option');
+  placeholder.value = ''; placeholder.textContent = matches.length ? 'Choose a country…' : 'No countries found';
+  $('country-select').replaceChildren(placeholder);
+  for (const country of matches) {
+    const option = document.createElement('option');
+    option.value = country.id; option.textContent = country.name;
+    $('country-select').append(option);
+  }
+  if (query && matches.length === 1) $('country-select').value = matches[0].id;
+}
+$('country-input').addEventListener('input', () => {
+  filterCountries();
+  feedback($('country-select').options.length > 1 ? 'Choose a country below, then tap +.' : 'No matching countries. Try another search.');
+});
+function displayTitle() { return journeyTitle.trim() || 'My journey'; }
+function updateTitle() { $('map-title').textContent = displayTitle(); }
+$('title-input').value = journeyTitle;
+updateTitle();
+$('title-input').addEventListener('input', () => {
+  journeyTitle = $('title-input').value;
+  updateTitle();
+  try { localStorage.setItem(TITLE_KEY, journeyTitle); } catch { storageAvailable = false; updateStorageMessage(); }
+});
+function setPresentation(enabled) {
+  document.body.classList.toggle('presentation', enabled);
+  $('exit-presentation').hidden = !enabled;
+  drawPins();
+  (enabled ? $('exit-presentation') : $('presentation-view')).focus();
+}
+$('presentation-view').addEventListener('click', () => setPresentation(true));
+$('exit-presentation').addEventListener('click', () => setPresentation(false));
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && document.body.classList.contains('presentation')) setPresentation(false); });
 
 $('countries').addEventListener('click', event => {
   const id = event.target.closest('[data-country]')?.dataset.country;
@@ -236,6 +276,7 @@ function render() {
   fitJourney();
   $('export-png').disabled = $('export-json').disabled = !journey.length;
   $('export-video').disabled = journey.length < 2;
+  filterCountries();
   updateStorageMessage();
 }
 
@@ -385,32 +426,18 @@ function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 $('export-json').addEventListener('click', () => {
-  download(new Blob([JSON.stringify({app:'Wayfarer',version:1,stops:journey.map((id,index)=>({order:index+1,id,name:countryById.get(id).name}))},null,2)], {type:'application/json'}), 'wayfarer-journey.json');
+  download(new Blob([JSON.stringify({app:'Wayfarer',version:1,title:displayTitle(),stops:journey.map((id,index)=>({order:index+1,id,name:countryById.get(id).name}))},null,2)], {type:'application/json'}), 'wayfarer-journey.json');
   $('export-status').textContent = 'Route exported in visit order.';
 });
 $('export-png').addEventListener('click', async () => {
   const button = $('export-png'); button.disabled = true;
   $('export-status').textContent = 'Preparing your map…';
-  let imageUrl;
   try {
     const image = await mapSnapshot();
-    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
-    ctx.font = '22px Arial';
-    const lines = []; let line = '';
-    journey.forEach((id,i) => {
-      const part = `${i+1}. ${countryById.get(id).name}`;
-      if (line && ctx.measureText(`${line}   ·   ${part}`).width > 1470) { lines.push(line); line = part; }
-      else line += (line ? '   ·   ' : '') + part;
-    });
-    if (line) lines.push(line);
-    canvas.width = 1600; canvas.height = 1070 + lines.length*34;
-    ctx.fillStyle = '#f6f7f2'; ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.fillStyle = '#233d32'; ctx.font = '38px Georgia'; ctx.fillText('My journey · Wayfarer',50,60);
-    ctx.drawImage(image,0,90,1600,912);
-    ctx.font = '22px Arial'; ctx.fillStyle = '#233d32';
-    lines.forEach((text,i)=>ctx.fillText(text,50,1040+i*34));
-    ctx.font = '16px Arial'; ctx.fillStyle = '#647166';
-    ctx.fillText('Map data: Natural Earth · Routes are illustrative',50,canvas.height-20);
+    const canvas = document.createElement('canvas');
+    canvas.width = 1600; canvas.height = 1012;
+    const ctx = canvas.getContext('2d');
+    paintMap(ctx, image, canvas.width);
     const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!blob) throw new Error('Image export unavailable');
     download(blob,'wayfarer-map.png');
@@ -418,10 +445,25 @@ $('export-png').addEventListener('click', async () => {
   } catch {
     $('export-status').textContent = 'Could not export the image. Try again or save the route as JSON.';
   } finally {
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
     button.disabled = !journey.length;
   }
 });
+// Exports deliberately contain only the custom title and the map.
+function paintMap(ctx, image, width) {
+  const scale = width / 1280;
+  ctx.fillStyle = '#f6f7f2'; ctx.fillRect(0, 0, width, 810 * scale);
+  ctx.fillStyle = '#234f49';
+  let size = 36 * scale;
+  ctx.font = `${size}px Georgia`;
+  while (ctx.measureText(displayTitle()).width > width - 70 * scale && size > 12 * scale) {
+    size -= scale; ctx.font = `${size}px Georgia`;
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(displayTitle(), width / 2, 40 * scale, width - 70 * scale);
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  ctx.drawImage(image, 0, 80 * scale, width, width * .57);
+}
+
 async function mapSnapshot() {
     const original = $('world-map'), clone = original.cloneNode(true);
     const sources = [original, ...original.querySelectorAll('*')];
@@ -470,13 +512,37 @@ function drawCountryNames(pins) {
 }
 window.addEventListener('resize',()=>{drawPins();});
 
+const videoTypes = {
+  mp4: ['video/mp4;codecs=avc1.42E01E', 'video/mp4'],
+  webm: ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+};
+function supportedVideoType(format) {
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return null;
+  return videoTypes[format].find(type => MediaRecorder.isTypeSupported(type));
+}
+function updateVideoFormat() {
+  const format = $('video-format').value;
+  $('export-video').textContent = `Export journey · ${format.toUpperCase()}`;
+  $('video-support').textContent = supportedVideoType(format)
+    ? 'Exports only your title and animated map. Keep this tab visible.'
+    : `${format.toUpperCase()} recording is unavailable in this browser. ${format === 'mp4' ? 'Try an updated Chrome, Edge or Safari, or choose WebM.' : 'Try another format or an updated browser.'}`;
+}
+$('video-format').addEventListener('change', updateVideoFormat);
+updateVideoFormat();
+
 let cancelVideo = false;
-$('cancel-video').addEventListener('click',()=>{cancelVideo=true;});
+let finishVideoFrame = () => {};
+function cancelVideoExport() { cancelVideo = true; finishVideoFrame(); }
+$('cancel-video').addEventListener('click', cancelVideoExport);
 $('export-video').addEventListener('click',async()=>{
   if (journey.length<2) return;
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
     $('export-status').textContent='Video export needs a recent Chrome, Edge, Firefox or Safari browser.';return;
   }
+  const format = $('video-format').value;
+  const mime = supportedVideoType(format);
+  if (!mime) { $('export-status').textContent = $('video-support').textContent; return; }
+  isExporting = true;
   pause(); resetPlayback();
   const savedView = viewMode;
   const speed = Number($('speed').value);
@@ -484,61 +550,59 @@ $('export-video').addEventListener('click',async()=>{
   const disabled = controls.map(el=>el.disabled);
   controls.forEach(el=>{el.disabled=true;});
   $('cancel-video').hidden=false;cancelVideo=false;
-  const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=920;
+  const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=810;
   const ctx=canvas.getContext('2d');
   let recorder,stream;
-  const hidden=()=>{if(document.hidden)cancelVideo=true;};
+  const hidden=()=>{if(document.hidden)cancelVideoExport();};
   document.addEventListener('visibilitychange',hidden);
   try {
-    const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/mp4','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
-    if (!mime) throw new Error('Unsupported video format');
     stream=canvas.captureStream(30);
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});
     const chunks=[];
     recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
-    const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error('Recording failed'));});
+    const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>{cancelVideoExport();reject(new Error('Recording failed'));};});
+    stopped.catch(() => {});
     // Capture static, styled map once per hop; animate the plane directly on canvas.
     viewMode='journey';
     for(let i=0;i<segments.length && !cancelVideo;i++) {
       fitJourney(i);
       const image=await mapSnapshot();
+      if (cancelVideo) break;
       const [vx,vy,vw,vh]=$('world-map').getAttribute('viewBox').split(' ').map(Number);
       const segment=segments[i],duration=4500/speed;
       const from=countryById.get(journey[i]).name,to=countryById.get(journey[i+1]).name;
       const paint=t=>{
-        ctx.fillStyle='#f6f7f2';ctx.fillRect(0,0,1280,920);
-        ctx.fillStyle='#234f49';ctx.font='32px Georgia';ctx.fillText('My journey · Wayfarer',35,48);
-        ctx.drawImage(image,0,75,1280,730);
+        paintMap(ctx,image,1280);
         const point=segment.path.getPointAtLength(t*segment.length);
         const ahead=segment.path.getPointAtLength(Math.min(segment.length,t*segment.length+1));
         const behind=segment.path.getPointAtLength(Math.max(0,t*segment.length-1));
         const angle=Math.atan2(ahead.y-behind.y,ahead.x-behind.x);
-        const px=(((point.x%1000+1000)%1000)-vx)/vw*1280,py=75+(point.y-vy)/vh*730;
-        ctx.save();ctx.translate(px,py);ctx.rotate(angle);
+        const px=(((point.x%1000+1000)%1000)-vx)/vw*1280,py=80+(point.y-vy)/vh*729.6;
+        ctx.save();ctx.beginPath();ctx.rect(0,80,1280,729.6);ctx.clip();ctx.translate(px,py);ctx.rotate(angle);
         ctx.fillStyle='#fffdf7';ctx.strokeStyle='#e7784b';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,21,0,Math.PI*2);ctx.fill();ctx.stroke();
         ctx.fillStyle='#235b70';ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(-11,-9);ctx.lineTo(-6,0);ctx.lineTo(-11,9);ctx.closePath();ctx.fill();ctx.restore();
-        ctx.fillStyle='#234f49';ctx.font='bold 26px Arial';
-        const caption=`${from} → ${to}`;ctx.fillText(caption,35,850,1200);
-        ctx.font='17px Arial';ctx.fillStyle='#58776c';ctx.fillText(`Stop ${i+1} of ${segments.length} · ${speed}× speed`,35,880);
-        ctx.fillText('Map: Natural Earth · Illustrative route',850,880);
-        ctx.fillStyle='#d3e2d9';ctx.fillRect(35,898,1210,5);ctx.fillStyle='#e7784b';ctx.fillRect(35,898,1210*(i+t)/segments.length,5);
+
       };
       paint(0);
       if(recorder.state==='inactive')recorder.start(250);
       $('export-status').textContent=`Recording ${i+1}/${segments.length}: ${from} → ${to}. Keep this tab open.`;
       await new Promise(resolve=>{
         const start=performance.now();
-        function animate(now){const t=Math.min(1,(now-start)/duration);paint(t);if(cancelVideo||t>=1)resolve();else requestAnimationFrame(animate);}
-        requestAnimationFrame(animate);
+        let animation;
+        finishVideoFrame=()=>{cancelAnimationFrame(animation);resolve();};
+        function animate(now){const t=Math.min(1,(now-start)/duration);paint(t);if(cancelVideo||t>=1)finishVideoFrame();else animation=requestAnimationFrame(animate);}
+        animation=requestAnimationFrame(animate);
       });
     }
-    recorder.stop();await stopped;
-    if(!cancelVideo){download(new Blob(chunks,{type:mime}),`wayfarer-journey.${mime.includes('mp4')?'mp4':'webm'}`);$('export-status').textContent='Your journey video is ready.';}
+    if (recorder.state !== 'inactive') { recorder.stop(); await stopped; }
+    if(!cancelVideo){download(new Blob(chunks,{type:mime}),`wayfarer-journey.${format}`);$('export-status').textContent=`Your ${format.toUpperCase()} journey video is ready.`;}
     else $('export-status').textContent='Video export cancelled. Keep the tab visible while recording.';
   } catch(error) {
     if(recorder && recorder.state!=='inactive')recorder.stop();
     $('export-status').textContent='Video export could not finish. Try again in a recent Chrome or Edge browser.';
   } finally {
+    isExporting = false;
+    finishVideoFrame = () => {};
     stream?.getTracks().forEach(track=>track.stop());
     document.removeEventListener('visibilitychange',hidden);
     controls.forEach((el,i)=>{el.disabled=disabled[i];});$('cancel-video').hidden=true;
